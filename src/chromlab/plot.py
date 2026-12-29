@@ -21,12 +21,13 @@ def plot_run(run: Run, peak: PeakResult, path: str | Path, dpi: int = 150) -> Pa
     fig, ax = plt.subplots(figsize=(9, 4.5))
 
     ax.plot(run.volume_ml, run.uv_mau, color="#1f4e79", lw=1.4, label="UV 280 nm")
-    ax.axhline(peak.baseline_mau, color="#999999", lw=0.9, ls=":", label="baseline")
+    baseline_trace = peak.baseline_mau + peak.baseline_slope_mau_per_ml * run.volume_ml
+    ax.plot(run.volume_ml, baseline_trace, color="#999999", lw=0.9, ls=":", label="baseline")
 
     inside = (run.volume_ml >= peak.start_ml) & (run.volume_ml <= peak.end_ml)
     ax.fill_between(
         run.volume_ml[inside],
-        peak.baseline_mau,
+        baseline_trace[inside],
         run.uv_mau[inside],
         color="#1f4e79",
         alpha=0.18,

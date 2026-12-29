@@ -45,6 +45,42 @@ now pin the trade-off rather than hiding it.
 **Lesson:** when a test fails, decide which side is wrong before changing
 either. An agent will happily adjust the assertion.
 
+## 3. Rewriting the peak walk silently changed every area (stage 2)
+
+**Found by:** `test_hand_calculation`, the one test whose answer can be worked
+out by hand. It had passed since stage 1 and started failing at 2828 mAU·mL
+against an exact 2800.
+
+**Cause:** rewriting the bound-finding code to support valley cuts changed
+where the walk stops. The new version returned the first sample *below* the
+collection cut; the original returned the last sample above it. That adds half
+a sample width of area at each end — exactly 28 mAU·mL here.
+
+**Why it mattered:** 1% on this block, and far less on a real peak, so no
+other test noticed. A refactor had quietly redefined what "the pool" means.
+
+**Fix:** step back one sample when the threshold is crossed, with a comment
+saying why.
+
+**Lesson:** keep at least one test whose expected value is arithmetic, not a
+previously recorded output. Tests that compare against stored results would
+all have been "fixed" by regenerating them.
+
+## 4. The plot drew a flat baseline over a sloping fit
+
+**Found by:** looking at the rendered chromatogram for the drift case, not by
+a test. The shaded pool was measured from the fitted sloping baseline, but the
+dotted line showed a horizontal one.
+
+**Why it mattered:** the numbers were right and the picture disagreed with
+them. A reviewer reading the plot would have judged the integration wrong.
+
+**Fix:** `PeakResult` now carries the baseline slope, and the plot draws the
+line that was actually subtracted.
+
+**Lesson:** tests check the numbers; only looking at the output checks the
+output.
+
 ## Checks applied to all agent-written code here
 
 - Every reported number traces to a function in `analyze.py`; no number is

@@ -11,7 +11,7 @@ from pathlib import Path
 
 from .analyze import integrate_peak, step_yield
 from .plot import plot_run
-from .simulate import RunSpec, simulate_run
+from .simulate import PeakSpec, RunSpec, simulate_run
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -26,6 +26,30 @@ def build_parser() -> argparse.ArgumentParser:
         default=0.05,
         help="peak start/end as a fraction of apex height",
     )
+    p.add_argument(
+        "--baseline-mode",
+        choices=("flat", "linear"),
+        default="flat",
+        help="linear fits a sloping baseline and needs windows either side of the peak",
+    )
+    p.add_argument(
+        "--valley",
+        action="store_true",
+        help="close the pool at the dip before a neighbouring peak",
+    )
+    p.add_argument(
+        "--shoulder-mg",
+        type=float,
+        default=0.0,
+        help="simulate an aggregate shoulder of this mass after the main peak",
+    )
+    p.add_argument("--shoulder-centre-ml", type=float, default=15.5)
+    p.add_argument(
+        "--on-missing",
+        choices=("raise", "interpolate"),
+        default="raise",
+        help="what to do about gaps in the UV trace",
+    )
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--outdir", type=Path, default=Path("output"))
     return p
@@ -34,10 +58,16 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
 
+    extra_peaks = (
+        [PeakSpec(mass_mg=args.shoulder_mg, centre_ml=args.shoulder_centre_ml)]
+        if args.shoulder_mg > 0
+        else []
+    )
     spec = RunSpec(
         true_mass_mg=args.true_mass_mg,
         noise_mau=args.noise_mau,
         baseline_drift_mau_per_ml=args.drift,
+        extra_peaks=extra_peaks,
         seed=args.seed,
     )
     run = simulate_run(spec)
@@ -47,8 +77,13 @@ def main(argv: list[str] | None = None) -> int:
         run.uv_mau,
         extinction_coefficient=spec.extinction_coefficient,
         path_length_cm=spec.path_length_cm,
-        baseline_window_ml=(0.0, 5.0),
+        baseline_window_ml=(
+            [(0.0, 5.0), (20.0, 25.0)] if args.baseline_mode == "linear" else (0.0, 5.0)
+        ),
         threshold_fraction=args.threshold_fraction,
+        baseline_mode=args.baseline_mode,
+        stop_at_valley=args.valley,
+        on_missing=args.on_missing,
     )
     yield_pct = step_yield(peak.mass_mg, args.load_mg)
     recovery_error = 100.0 * (peak.mass_mg - run.true_mass_mg) / run.true_mass_mg
@@ -68,12 +103,17 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  true mass in peak     {run.true_mass_mg:.2f} mg")
     print("  --- measured ---")
     print(f"  baseline              {peak.baseline_mau:.2f} mAU (noise {peak.baseline_noise_mau:.3f})")
-    print(f"  pool window           {peak.start_ml:.2f} - {peak.end_ml:.2f} mL ({peak.width_ml:.2f} mL)")
+    print(
+        f"  pool window           {peak.start_ml:.2f} - {peak.end_ml:.2f} mL "
+        f"({peak.width_ml:.2f} mL; opened on {peak.start_reason}, closed on {peak.end_reason})"
+    )
     print(f"  apex                  {peak.apex_ml:.2f} mL at {peak.apex_height_mau:.1f} mAU")
     print(f"  peak area             {peak.area_mau_ml:.1f} mAU*mL")
     print(f"  recovered mass        {peak.mass_mg:.3f} mg")
     print(f"  step yield            {yield_pct:.1f} %")
     print(f"  error vs true mass    {recovery_error:+.2f} %")
+    if peak.n_missing:
+        print(f"  missing samples       {peak.n_missing} (filled by interpolation)")
     print(f"  wrote                 {png}")
     print(f"  wrote                 {csv_path}")
     return 0

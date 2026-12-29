@@ -71,17 +71,60 @@ This is physics, not a defect: collecting a wider pool recovers more mass but
 dilutes it and risks carrying over impurities. The tests pin these numbers, so
 a change in the integration code that alters them fails loudly.
 
+## Awkward traces
+
+Real runs are not clean. Each of these is handled explicitly, and tested.
+
+| Problem | How it is handled | Flag |
+|---|---|---|
+| Detector noise | Noise averages out over the window; measured as unbiased (mean error under 0.5% across 30 seeds) | — |
+| Drifting baseline | Fit a line through windows either side of the peak instead of a flat mean | `--baseline-mode linear` |
+| Aggregate shoulder | Close the pool at the valley before the next peak, not through it | `--valley` |
+| Missing samples | Refuse by default; bridge short gaps on request; refuse gaps wider than `max_gap_ml` | `--on-missing interpolate` |
+
+A flat baseline under a 2 mAU/mL drift over-reads by more than 5%, which is
+why the linear mode exists; that failure is itself a test, so the limitation
+cannot quietly disappear.
+
+The hardest case — noise, drift and a shoulder at once:
+
+```bash
+python -m chromlab.cli --threshold-fraction 0.01 --noise-mau 2 --drift 2 \
+  --baseline-mode linear --shoulder-mg 3 --valley --seed 11
+```
+
+```
+  baseline              4.07 mAU (noise 2.015)
+  pool window           9.61 - 14.89 mL (5.28 mL; opened on threshold, closed on valley)
+  recovered mass        10.118 mg
+  step yield            80.9 %
+  error vs true mass    +1.18 %
+```
+
+Each bound records *why* it was placed there (`threshold`, `valley` or
+`edge`), so a pool that closed early is visible in the result rather than
+having to be inferred from the number.
+
 ## Tests
 
-18 tests covering a hand-checkable integration (2800 mAU·mL → 10.00 mg),
+46 tests, run on Python 3.11, 3.12 and 3.13 by GitHub Actions on every push.
+
+Stage 1 (18): a hand-checkable integration (2800 mAU·mL → 10.00 mg),
 linearity from 1 mg to 250 mg, baseline offset rejection, peak-bound sanity,
-the threshold/recovery trade-off, and input validation.
+the threshold/recovery trade-off, input validation.
+
+Stage 2 (28): noise across ten seeds and a bias check over thirty, drift at
+four levels, the flat-baseline failure, valley cuts with and without noise,
+the no-op case for a clean peak, missing values raised and interpolated, an
+over-wide gap refused, and an end-to-end yield check on a run with all three
+problems at once.
 
 ## Status
 
-Stage 1 of 4: core analysis. Next: hard cases (noise, drift, overlapping
-peaks, missing values) and continuous integration, then an agent that drafts
-the run report by calling these functions as tools.
+Stages 1 and 2 of 4 done: core analysis, then the awkward cases and CI.
+Next: an agent that drafts the run report by calling these functions as tools,
+then a short write-up and demo.
 
-Known limitations: single peak only; the plot puts conductivity and pH on one
-axis, which is cramped; no real instrument file formats are read yet.
+Known limitations: one main peak is reported, not a full multi-peak table; the
+plot puts conductivity and pH on one axis, which is cramped; no real
+instrument file formats are read yet.

@@ -17,6 +17,20 @@ import numpy as np
 
 
 @dataclass
+class PeakSpec:
+    """One extra component riding on the main peak.
+
+    An aggregate shoulder is the usual case: a smaller peak a short distance
+    after the monomer, partly resolved from it.
+    """
+
+    mass_mg: float
+    centre_ml: float
+    width_ml: float = 0.9
+    tail_ml: float = 0.6
+
+
+@dataclass
 class RunSpec:
     """Everything needed to generate one simulated elution run.
 
@@ -59,6 +73,11 @@ class RunSpec:
     elution_conductivity: float = 4.0
     wash_ph: float = 7.4
     elution_ph: float = 3.5
+
+    # --- extra components ---
+    extra_peaks: list[PeakSpec] = field(default_factory=list)
+    """Additional peaks, e.g. an aggregate shoulder. Their mass is NOT counted
+    in ``true_mass_mg``, which stays the truth for the main peak alone."""
 
     seed: int = 0
 
@@ -115,8 +134,16 @@ def simulate_run(spec: RunSpec | None = None) -> Run:
     # Convert the known mass into the peak area it must produce, then scale
     # the unit-area peak shape to match. This is Beer-Lambert rearranged:
     #   mass_mg = area_mau_ml / 1000 / (eps * path)
-    target_area = spec.true_mass_mg * 1000.0 * spec.extinction_coefficient * spec.path_length_cm
-    peak = target_area * _emg(volume, spec.peak_centre_ml, spec.peak_width_ml, spec.tail_ml)
+    def area_for(mass_mg: float) -> float:
+        return mass_mg * 1000.0 * spec.extinction_coefficient * spec.path_length_cm
+
+    peak = area_for(spec.true_mass_mg) * _emg(
+        volume, spec.peak_centre_ml, spec.peak_width_ml, spec.tail_ml
+    )
+    for extra in spec.extra_peaks:
+        peak = peak + area_for(extra.mass_mg) * _emg(
+            volume, extra.centre_ml, extra.width_ml, extra.tail_ml
+        )
 
     baseline = spec.baseline_mau + spec.baseline_drift_mau_per_ml * volume
     noise = rng.normal(0.0, spec.noise_mau, size=volume.size) if spec.noise_mau else 0.0
