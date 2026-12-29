@@ -81,6 +81,25 @@ line that was actually subtracted.
 **Lesson:** tests check the numbers; only looking at the output checks the
 output.
 
+## 5. The test's fake client lied about what was sent (stage 3)
+
+**Found by:** three agent-loop tests failing at once, each asserting on what
+the agent sent in an earlier turn and each seeing the *last* turn's content.
+
+**Cause:** the stand-in client recorded each request by storing the `kwargs`
+dict, whose `messages` value is the same list object the agent appends to
+between turns. Every recorded request therefore aliased one list, which by
+the end held the finished conversation.
+
+**Why it mattered:** the bug was in the test harness, not the code under test.
+Taken at face value it says the agent sends the wrong thing; "fixing" the
+agent to satisfy it would have broken working code.
+
+**Fix:** copy the message list when recording. The test harness is code too.
+
+**Lesson:** when several unrelated tests fail the same way at once, suspect
+the thing they share before the thing they test.
+
 ## Checks applied to all agent-written code here
 
 - Every reported number traces to a function in `analyze.py`; no number is

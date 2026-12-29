@@ -9,6 +9,7 @@ import argparse
 import csv
 from pathlib import Path
 
+from .agent import draft_report, report_without_model
 from .analyze import integrate_peak, step_yield
 from .plot import plot_run
 from .simulate import PeakSpec, RunSpec, simulate_run
@@ -51,8 +52,52 @@ def build_parser() -> argparse.ArgumentParser:
         help="what to do about gaps in the UV trace",
     )
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument(
+        "--report",
+        action="store_true",
+        help="write a run report; uses the agent when credentials are available",
+    )
+    p.add_argument(
+        "--no-agent",
+        action="store_true",
+        help="with --report, always use the fixed template instead of the agent",
+    )
     p.add_argument("--outdir", type=Path, default=Path("output"))
     return p
+
+
+def write_report(args, run) -> Path:
+    """Write the run report, preferring the agent when it can be reached."""
+    path = args.outdir / "report.md"
+    analysis = {
+        "threshold_fraction": args.threshold_fraction,
+        "baseline_mode": args.baseline_mode,
+        "stop_at_valley": args.valley,
+    }
+
+    if args.no_agent:
+        path.write_text(report_without_model(run, args.load_mg, **analysis))
+        print(f"  wrote                 {path} (template; agent not used)")
+        return path
+
+    try:
+        import anthropic
+    except ImportError:
+        path.write_text(report_without_model(run, args.load_mg, **analysis))
+        print(f"  wrote                 {path} (template; anthropic SDK not installed)")
+        return path
+
+    try:
+        text, session = draft_report(anthropic.Anthropic(), run, args.load_mg)
+    except Exception as exc:
+        path.write_text(report_without_model(run, args.load_mg, **analysis))
+        print(f"  wrote                 {path} (template; agent unavailable: "
+              f"{type(exc).__name__}: {exc})")
+        return path
+
+    path.write_text(text)
+    print(f"  wrote                 {path} (agent; tools used: {', '.join(session.calls)})")
+    return path
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -116,6 +161,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  missing samples       {peak.n_missing} (filled by interpolation)")
     print(f"  wrote                 {png}")
     print(f"  wrote                 {csv_path}")
+    if args.report:
+        write_report(args, run)
     return 0
 
 

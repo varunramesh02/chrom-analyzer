@@ -105,9 +105,35 @@ Each bound records *why* it was placed there (`threshold`, `valley` or
 `edge`), so a pool that closed early is visible in the result rather than
 having to be inferred from the number.
 
+## The report agent
+
+An agent drafts the run report by calling the analysis as tools. It chooses
+the collection threshold and baseline mode, may re-analyse to compare them,
+and writes the prose — but it never produces a number.
+
+```bash
+python -m chromlab.cli --threshold-fraction 0.01 --report
+```
+
+**Every number in the draft is checked before anyone reads it.** `verify.py`
+extracts each numeric token and matches it against the facts the analysis
+produced, at the precision it was written to. An invented figure, or a 79.7%
+step yield quietly reported as 82%, fails the check: the agent is told which
+numbers were unsupported and given one chance to correct the report. If it
+does not, nothing is returned — better no report than a confident wrong one.
+
+Tool errors go back to the agent rather than to the caller, so a bad argument
+is something it can recover from.
+
+Credentials: `ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart`
+
+Without credentials, or with `--no-agent`, the same report is rendered from a
+fixed template by `report.py` — so the tool works, and is tested, with no API
+access at all.
+
 ## Tests
 
-46 tests, run on Python 3.11, 3.12 and 3.13 by GitHub Actions on every push.
+69 tests, run on Python 3.11, 3.12 and 3.13 by GitHub Actions on every push.
 
 Stage 1 (18): a hand-checkable integration (2800 mAU·mL → 10.00 mg),
 linearity from 1 mg to 250 mg, baseline offset rejection, peak-bound sanity,
@@ -119,11 +145,17 @@ the no-op case for a clean peak, missing values raised and interpolated, an
 over-wide gap refused, and an end-to-end yield check on a run with all three
 problems at once.
 
+Stage 3 (23): the number check (real figures, rounded figures, an invented
+one, a quietly wrong one, invented precision, method constants), and the agent
+loop driven by a scripted stand-in client — tool dispatch, tool errors
+returned to the agent, the correction turn, the refusal to return an
+unverifiable report, and the turn limit. The agent tests need no credentials
+and no network, so CI covers them on every push.
+
 ## Status
 
-Stages 1 and 2 of 4 done: core analysis, then the awkward cases and CI.
-Next: an agent that drafts the run report by calling these functions as tools,
-then a short write-up and demo.
+Stages 1-3 of 4 done: core analysis, the awkward cases and CI, then the
+report agent and its verification gate. Next: a short write-up and demo.
 
 Known limitations: one main peak is reported, not a full multi-peak table; the
 plot puts conductivity and pH on one axis, which is cramped; no real
